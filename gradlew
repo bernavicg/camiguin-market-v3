@@ -116,6 +116,21 @@ esac
 
 CLASSPATH=$APP_HOME/gradle/wrapper/gradle-wrapper.jar
 
+# The wrapper jar is stored in this repository as base64 parts
+# (gradle/wrapper/gradle-wrapper.jar.b64.part*). Rebuild it on first run so
+# that a fresh clone works without extra steps.
+if [ ! -f "$CLASSPATH" ] ; then
+    WRAPPER_PARTS=$( ls "$APP_HOME"/gradle/wrapper/gradle-wrapper.jar.b64.part* 2>/dev/null )
+    if [ -n "$WRAPPER_PARTS" ] ; then
+        if ! command -v base64 >/dev/null 2>&1 ; then
+            die "ERROR: $CLASSPATH is missing and 'base64' is not available to rebuild it."
+        fi
+        # shellcheck disable=SC2086
+        cat $WRAPPER_PARTS | tr -d '\n\r' | base64 -d > "$CLASSPATH" 2>/dev/null ||
+            die "ERROR: could not rebuild $CLASSPATH from its base64 parts."
+    fi
+fi
+
 
 # Determine the Java command to use to start the JVM.
 if [ -n "$JAVA_HOME" ] ; then
