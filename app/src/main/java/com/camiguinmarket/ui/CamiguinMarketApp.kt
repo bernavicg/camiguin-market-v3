@@ -53,6 +53,7 @@ import com.camiguinmarket.data.media.PhotoStore
 import com.camiguinmarket.ui.auth.AuthScreen
 import com.camiguinmarket.ui.components.ListingDetailDialog
 import com.camiguinmarket.ui.components.PostListingDialog
+import com.camiguinmarket.ui.components.StorefrontDialog
 import com.camiguinmarket.ui.messages.MessagesScreen
 import com.camiguinmarket.ui.screens.CategoryScreen
 import com.camiguinmarket.ui.screens.HomeScreen
@@ -288,7 +289,7 @@ private fun MarketTopBar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "📍 ${municipality.label}",
+                            text = "\uD83D\uDCCD ${municipality.label}",
                             style = MaterialTheme.typography.labelLarge,
                             color = White,
                         )
