@@ -1,5 +1,6 @@
 package com.camiguinmarket
 
+import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -13,10 +14,13 @@ object CrashReporter {
     private const val PREFS = "crash_reporter"
     private const val KEY = "last_crash"
     private const val STEP_KEY = "last_step"
+    private const val HEARTBEAT_KEY = "last_heartbeat"
+    private const val RUNNING_KEY = "running"
     private const val FILE_NAME = "crash_log.txt"
     private const val TAG = "CamiguinCrash"
 
     @Volatile private var appContext: Context? = null
+    @Volatile private var heartbeatThread: Thread? = null
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -26,7 +30,10 @@ object CrashReporter {
         val ctx = context ?: appContext ?: return
         try {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString(STEP_KEY, name).commit()
+                .edit()
+                .putString(STEP_KEY, name)
+                .putLong(HEARTBEAT_KEY, System.currentTimeMillis())
+                .commit()
         } catch (e: Throwable) {
             Log.e(TAG, "step write failed", e)
         }
@@ -46,34 +53,97 @@ object CrashReporter {
             throwable.printStackTrace(PrintWriter(sw))
             val text = "App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
                 "Thread: ${thread.name}\n\n${sw}"
+            writeCrash(context, text)
             try {
-                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    .edit().putString(KEY, text).commit()
+                previous?.uncaughtException(thread, throwable)
             } catch (e: Throwable) {
-                Log.e(TAG, "prefs write failed", e)
+                Log.e(TAG, "previous handler failed", e)
             }
-            val targets = listOf(
-                File(context.filesDir, FILE_NAME),
-                File(context.cacheDir, FILE_NAME),
-                context.getExternalFilesDir(null)?.let { File(it, FILE_NAME) },
-            ).filterNotNull()
-            for (file in targets) {
+        }
+    }
+
+    fun startHeartbeat(context: Context) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        try {
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (prefs.getBoolean(RUNNING_KEY, false)) {
+                val lastBeat = prefs.getLong(HEARTBEAT_KEY, 0L)
+                val step = prefs.getString(STEP_KEY, null)
+                if (lastBeat > 0L && System.currentTimeMillis() - lastBeat < 15_000L) {
+                    if (prefs.getString(KEY, null).isNullOrBlank()) {
+                        val text = "App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
+                            "Abrupt termination (possible ANR or native crash).\n" +
+                            "Last heartbeat: ${lastBeat}\n" +
+                            "Last step before termination: ${step ?: "(none)"}\n"
+                        writeCrash(ctx, text, overwrite = false)
+                    }
+                }
+            }
+            prefs.edit().putBoolean(RUNNING_KEY, true).putLong(HEARTBEAT_KEY, System.currentTimeMillis()).commit()
+        } catch (e: Throwable) {
+            Log.e(TAG, "heartbeat start failed", e)
+        }
+
+        heartbeatThread?.interrupt()
+        val t = Thread {
+            while (!Thread.currentThread().isInterrupted) {
                 try {
-                    file.parentFile?.mkdirs()
-                    file.writeText(text)
+                    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                        .edit().putLong(HEARTBEAT_KEY, System.currentTimeMillis()).commit()
+                    Thread.sleep(2_000L)
+                } catch (e: InterruptedException) {
+                    break
                 } catch (e: Throwable) {
-                    Log.e(TAG, "file write failed: ${file.absolutePath}", e)
+                    Log.e(TAG, "heartbeat write failed", e)
                 }
             }
-            Log.e(TAG, text)
+        }.apply { isDaemon = true; name = "CamiguinHeartbeat" }
+        heartbeatThread = t
+        t.start()
+    }
+
+    fun markCleanExit(context: Context? = null) {
+        val ctx = (context ?: appContext) ?: return
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(RUNNING_KEY, false).commit()
+        } catch (e: Throwable) {
+            Log.e(TAG, "clean exit write failed", e)
+        }
+    }
+
+    private fun writeCrash(context: Context, text: String, overwrite: Boolean = true) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (overwrite || prefs.getString(KEY, null).isNullOrBlank()) {
+                prefs.edit().putString(KEY, text).commit()
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "prefs write failed", e)
+        }
+        val targets = listOf(
+            File(context.filesDir, FILE_NAME),
+            File(context.cacheDir, FILE_NAME),
+            context.getExternalFilesDir(null)?.let { File(it, FILE_NAME) },
+        ).filterNotNull()
+        for (file in targets) {
             try {
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    android.widget.Toast.makeText(context, "Crash captured! Reopen app to see log.", android.widget.Toast.LENGTH_LONG).show()
+                file.parentFile?.mkdirs()
+                if (overwrite || !file.exists() || file.readText().isBlank()) {
+                    file.writeText(text)
                 }
             } catch (e: Throwable) {
-                Log.e(TAG, "toast failed", e)
+                Log.e(TAG, "file write failed: ${file.absolutePath}", e)
             }
-            previous?.uncaughtException(thread, throwable)
+        }
+        Log.e(TAG, text)
+        try {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(context, "Crash captured! Reopen app to see log.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "toast failed", e)
         }
     }
 
@@ -99,10 +169,13 @@ object CrashReporter {
         return null
     }
 
+    fun hasReport(context: Context): Boolean =
+        lastCrash(context) != null || lastStep(context) != null
+
     fun clear(context: Context) {
         try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().remove(KEY).remove(STEP_KEY).commit()
+                .edit().remove(KEY).remove(STEP_KEY).remove(HEARTBEAT_KEY).putBoolean(RUNNING_KEY, false).commit()
         } catch (e: Throwable) {
             Log.e(TAG, "prefs clear failed", e)
         }

@@ -28,7 +28,6 @@ import com.camiguinmarket.ui.theme.IslandSand
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        CrashReporter.install(this)
         CrashReporter.init(this)
         super.onCreate(savedInstanceState)
         android.widget.Toast.makeText(this, "Camiguin Market v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})", android.widget.Toast.LENGTH_LONG).show()
@@ -41,7 +40,7 @@ class MainActivity : ComponentActivity() {
                     val context = LocalContext.current
                     var crashLog by remember { mutableStateOf(CrashReporter.lastCrash(context)) }
                     val lastStep = CrashReporter.lastStep(context)
-                    val hasLog = crashLog != null || lastStep != null
+                    val hasLog = CrashReporter.hasReport(context)
                     if (hasLog) {
                         val display = buildString {
                             if (lastStep != null) append("Last step before crash: $lastStep\n\n")
@@ -52,6 +51,7 @@ class MainActivity : ComponentActivity() {
                             text = display,
                             onCopy = { CrashReporter.copyToClipboard(context, display) },
                             onDismiss = {
+                                CrashReporter.markCleanExit(context)
                                 CrashReporter.clear(context)
                                 crashLog = null
                             },
