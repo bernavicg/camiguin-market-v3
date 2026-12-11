@@ -1,7 +1,9 @@
 package com.camiguinmarket.ui
 
+import com.camiguinmarket.data.AuthStage
 import com.camiguinmarket.data.Category
 import com.camiguinmarket.data.ChatMessage
+import com.camiguinmarket.data.Conversation
 import com.camiguinmarket.data.Freshness
 import com.camiguinmarket.data.Listing
 import com.camiguinmarket.data.Municipality
@@ -14,6 +16,7 @@ enum class MarketTab(val label: String) {
     HOME("Home"),
     CATEGORIES("Categories"),
     STORES("Stores"),
+    MESSAGES("Messages"),
     MY_LISTINGS("My Listings"),
     PROFILE("Profile"),
 }
@@ -27,6 +30,7 @@ data class NewListingForm(
     val freshnessHours: Long = 12L,
     val unit: String = "/ kg",
     val description: String = "",
+    val photos: List<String> = emptyList(),
 )
 
 data class MarketUiState(
@@ -42,11 +46,22 @@ data class MarketUiState(
     val profile: ProfileInfo? = null,
     val favorites: Set<String> = emptySet(),
     val chats: Map<String, List<ChatMessage>> = emptyMap(),
+    val conversations: List<Conversation> = emptyList(),
     val selectedListingId: String? = null,
     val selectedStoreId: String? = null,
+    val selectedConversationId: String? = null,
     val showPostSheet: Boolean = false,
     val nowMillis: Long = System.currentTimeMillis(),
     val message: String? = null,
+    // Account and session
+    val authStage: AuthStage = AuthStage.LOADING,
+    val accountEmail: String = "",
+    val accountName: String = "",
+    val accountUid: String = "",
+    val busy: Boolean = false,
+    // Draft photos for the post sheet
+    val draftPhotos: List<String> = emptyList(),
+    val uploadingPhotos: Boolean = false,
 ) {
     val selectedListing: Listing?
         get() = listings.firstOrNull { it.id == selectedListingId }
@@ -56,6 +71,12 @@ data class MarketUiState(
 
     val myListings: List<Listing>
         get() = listings.filter { it.storeId == myStore?.id }
+
+    val selectedConversation: Conversation?
+        get() = conversations.firstOrNull { it.id == selectedConversationId }
+
+    val unreadTotal: Int
+        get() = conversations.sumOf { it.unreadFor(accountUid) }
 }
 
 fun MarketUiState.matchesFilters(listing: Listing): Boolean {
