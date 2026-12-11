@@ -38,8 +38,17 @@ enum class SortOption(val label: String) {
     EXPIRING("Expiring Soonest"),
 }
 
+/** Verification state of the signed-in account. */
+enum class AuthStage {
+    LOADING,
+    SIGNED_OUT,
+    NEEDS_VERIFICATION,
+    READY,
+}
+
 data class Store(
     val id: String,
+    val ownerUid: String = "",
     val name: String,
     val municipality: String,
     val specialty: String,
@@ -68,6 +77,8 @@ data class Listing(
     val contact: String,
     val description: String,
     val sold: Boolean = false,
+    /** Original photo URLs in storage. Max 5 per listing. */
+    val photos: List<String> = emptyList(),
 )
 
 data class ProfileInfo(
@@ -79,11 +90,65 @@ data class ProfileInfo(
 
 enum class Sender { BUYER, SELLER }
 
+/** Delivery state of one chat message, derived from the receiver's last-seen time. */
+enum class MessageStatus { SENDING, SENT, DELIVERED, SEEN }
+
 data class ChatMessage(
     val sender: Sender,
     val text: String,
     val timeLabel: String,
+    val id: String = "",
+    val senderUid: String = "",
+    val sentAtMillis: Long = 0L,
+    val status: MessageStatus = MessageStatus.SENT,
 )
+
+/** One buyer/seller thread for a listing. Stored under conversations/{id}. */
+data class Conversation(
+    val id: String = "",
+    val listingId: String = "",
+    val listingTitle: String = "",
+    val buyerUid: String = "",
+    val sellerUid: String = "",
+    val buyerName: String = "",
+    val sellerName: String = "",
+    val lastMessage: String = "",
+    val lastMessageAtMillis: Long = 0L,
+    val lastSenderUid: String = "",
+    val unread: Map<String, Int> = emptyMap(),
+    /** Timestamp each participant last had the thread on screen. */
+    val lastSeen: Map<String, Long> = emptyMap(),
+    /** Timestamp each participant last received the thread. */
+    val delivered: Map<String, Long> = emptyMap(),
+) {
+    fun unreadFor(uid: String): Int = unread[uid] ?: 0
+
+    fun participantUids(): List<String> = listOf(buyerUid, sellerUid)
+
+    fun otherPartyName(uid: String): String =
+        if (uid == buyerUid) {
+            sellerName.ifBlank { "Seller" }
+        } else {
+            buyerName.ifBlank { "Buyer" }
+        }
+
+    fun otherPartyUid(uid: String): String = if (uid == buyerUid) sellerUid else buyerUid
+
+    /** Delivery state of the signed-in user's messages, based on the other party's markers. */
+    fun statusFor(uid: String, sentAtMillis: Long): MessageStatus {
+        val other = otherPartyUid(uid)
+        val seen = lastSeen[other] ?: 0L
+        val delivered = delivered[other] ?: 0L
+        return when {
+            seen >= sentAtMillis -> MessageStatus.SEEN
+            delivered >= sentAtMillis -> MessageStatus.DELIVERED
+            else -> MessageStatus.SENT
+        }
+    }
+}
+
+/** Stable conversation id so one buyer and one seller share a single thread per listing. */
+fun conversationIdFor(listingId: String, buyerUid: String): String = "${listingId}__$buyerUid"
 
 /** Result of the countdown check for a perishable listing. */
 data class Freshness(
