@@ -35,8 +35,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,9 +46,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import com.camiguinmarket.data.ChatMessage
 import com.camiguinmarket.data.Listing
+import com.camiguinmarket.data.MessageStatus
 import com.camiguinmarket.data.Sender
+import com.camiguinmarket.data.media.PhotoStore
 import com.camiguinmarket.data.formatPrice
 import com.camiguinmarket.data.freshnessOf
 import com.camiguinmarket.ui.theme.IslandDeep
@@ -92,11 +97,23 @@ fun ListingDetailDialog(
                         .height(150.dp)
                         .background(Brush.linearGradient(categoryColors(listing.category))),
                 ) {
-                    Text(
-                        text = categoryEmoji(listing.category),
-                        fontSize = 60.sp,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
+                    val cover = listing.photos.firstOrNull()
+                    if (cover != null) {
+                        AsyncImage(
+                            model = PhotoStore.cardUrl(cover),
+                            contentDescription = listing.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp),
+                        )
+                    } else {
+                        Text(
+                            text = categoryEmoji(listing.category),
+                            fontSize = 60.sp,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    }
                     Surface(
                         color = White.copy(alpha = 0.95f),
                         shape = RoundedCornerShape(50),
@@ -376,12 +393,32 @@ private fun ChatBubble(message: ChatMessage) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (isBuyer) White else Slate900,
                 )
-                Text(
-                    text = message.timeLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isBuyer) Color(0xFFCCFBF1) else Slate500,
+                Row(
                     modifier = Modifier.align(Alignment.End),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = message.timeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isBuyer) Color(0xFFCCFBF1) else Slate500,
+                    )
+                    if (isBuyer) {
+                        Text(
+                            text = " • " + when (message.status) {
+                                MessageStatus.SENDING -> "Sending"
+                                MessageStatus.SENT -> "Sent"
+                                MessageStatus.DELIVERED -> "Delivered"
+                                MessageStatus.SEEN -> "Seen"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (message.status == MessageStatus.SEEN) {
+                                Color(0xFF99F6E4)
+                            } else {
+                                Color(0xFFCCFBF1)
+                            },
+                        )
+                    }
+                }
             }
         }
     }
