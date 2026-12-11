@@ -11,6 +11,7 @@ import com.camiguinmarket.data.MessageStatus
 import com.camiguinmarket.data.Municipality
 import com.camiguinmarket.data.Sender
 import com.camiguinmarket.data.SortOption
+import com.camiguinmarket.CrashReporter
 import com.camiguinmarket.data.auth.AuthRepository
 import com.camiguinmarket.data.conversationIdFor
 import com.camiguinmarket.data.media.PhotoStore
@@ -51,7 +52,9 @@ class MarketViewModel(
 
     private fun observeSession() {
         viewModelScope.launch {
+            CrashReporter.step(name = "observeSession start")
             runCatching { auth.authState().collect { user ->
+                CrashReporter.step(name = "authState user=${user?.uid} verified=${user?.isEmailVerified}")
                 uid = user?.uid
                 if (user == null) {
                     stopData()
@@ -82,6 +85,7 @@ class MarketViewModel(
     }
 
     private fun startData(accountUid: String, email: String, name: String) {
+        CrashReporter.step(name = "startData")
         if (dataStartedFor == accountUid) return
         dataStartedFor = accountUid
         dataJobs.forEach { it.cancel() }
@@ -96,6 +100,7 @@ class MarketViewModel(
         dataJobs += viewModelScope.launch {
             runCatching {
                 listingRepo.listingsFlow().collect { listings ->
+                    CrashReporter.step(name = "listings received: ${listings.size}")
                     _uiState.update { it.copy(listings = listings) }
                 }
             }.onFailure { error ->

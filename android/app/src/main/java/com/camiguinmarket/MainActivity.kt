@@ -29,7 +29,9 @@ import com.camiguinmarket.ui.theme.IslandSand
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashReporter.install(this)
+        CrashReporter.init(this)
         super.onCreate(savedInstanceState)
+        android.widget.Toast.makeText(this, "Camiguin Market v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})", android.widget.Toast.LENGTH_LONG).show()
         setContent {
             CamiguinMarketTheme {
                 Surface(
@@ -38,10 +40,17 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val context = LocalContext.current
                     var crashLog by remember { mutableStateOf(CrashReporter.lastCrash(context)) }
-                    if (crashLog != null) {
+                    val lastStep = CrashReporter.lastStep(context)
+                    val hasLog = crashLog != null || lastStep != null
+                    if (hasLog) {
+                        val display = buildString {
+                            if (lastStep != null) append("Last step before crash: $lastStep\n\n")
+                            if (crashLog != null) append(crashLog)
+                            if (crashLog == null && lastStep != null) append("(No stack trace captured - likely native crash or ANR)")
+                        }
                         CrashLogScreen(
-                            text = crashLog!!,
-                            onCopy = { CrashReporter.copyToClipboard(context, crashLog!!) },
+                            text = display,
+                            onCopy = { CrashReporter.copyToClipboard(context, display) },
                             onDismiss = {
                                 CrashReporter.clear(context)
                                 crashLog = null
@@ -68,7 +77,7 @@ private fun CrashLogScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(text = "Last crash log", fontSize = 18.sp)
+        Text(text = "Last crash info", fontSize = 18.sp)
         Text(
             text = text,
             fontFamily = FontFamily.Monospace,
