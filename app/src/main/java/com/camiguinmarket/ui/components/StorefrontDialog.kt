@@ -142,7 +142,6 @@ fun StorefrontDialog(
                             text = "This store has no active listings right now.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Slate500,
-                            modifier = Modifier.padding(bottom = 12.dp),
                         )
                     }
                     Text(
