@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "564672406146",
+    "firebase_url": "https://camiguin-market-1505d-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "camiguin-market-1505d",
+    "storage_bucket": "camiguin-market-1505d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:564672406146:android:3be426938cec1d6f84ca9b",
+        "android_client_info": {
+          "package_name": "com.camiguinmarket.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCrVRmSD7hcEWuJIhLwE0qPBo34yDp6x1E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
