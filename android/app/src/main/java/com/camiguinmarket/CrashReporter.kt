@@ -3,6 +3,7 @@ package com.camiguinmarket
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import java.io.File
 import java.io.PrintWriter
@@ -20,27 +21,54 @@ object CrashReporter {
     fun install(context: Context) {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            try {
-                val sw = StringWriter()
-                throwable.printStackTrace(PrintWriter(sw))
-                val text = "Thread: ${thread.name}\n\n${sw}"
-                File(context.filesDir, FILE_NAME).writeText(text)
-                Log.e(TAG, text)
-            } catch (error: Throwable) {
-                Log.e(TAG, "Failed to write crash log", error)
+            val sw = StringWriter()
+            throwable.printStackTrace(PrintWriter(sw))
+            val text = "App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
+                "Thread: ${thread.name}\n\n${sw}"
+            // Write to every accessible location so at least one survives.
+            val targets = listOf(
+                File(context.filesDir, FILE_NAME),
+                File(context.cacheDir, FILE_NAME),
+                context.getExternalFilesDir(null)?.let { File(it, FILE_NAME) },
+            ).filterNotNull()
+            for (file in targets) {
+                try {
+                    file.parentFile?.mkdirs()
+                    file.writeText(text)
+                    file.outputStream().use { it.flush(); it.fd.sync() }
+                } catch (error: Throwable) {
+                    Log.e(TAG, "Failed to write crash log to ${file.absolutePath}", error)
+                }
             }
+            Log.e(TAG, text)
             previous?.uncaughtException(thread, throwable)
         }
     }
 
     fun lastCrash(context: Context): String? {
-        val file = File(context.filesDir, FILE_NAME)
-        if (!file.exists()) return null
-        return runCatching { file.readText() }.getOrNull()
+        val candidates = listOf(
+            File(context.filesDir, FILE_NAME),
+            File(context.cacheDir, FILE_NAME),
+            context.getExternalFilesDir(null)?.let { File(it, FILE_NAME) },
+        ).filterNotNull()
+        for (file in candidates) {
+            if (file.exists()) {
+                val text = runCatching { file.readText() }.getOrNull()
+                if (!text.isNullOrBlank()) return text
+            }
+        }
+        return null
     }
 
     fun clear(context: Context) {
-        runCatching { File(context.filesDir, FILE_NAME).delete() }
+        val candidates = listOf(
+            File(context.filesDir, FILE_NAME),
+            File(context.cacheDir, FILE_NAME),
+            context.getExternalFilesDir(null)?.let { File(it, FILE_NAME) },
+        ).filterNotNull()
+        for (file in candidates) {
+            runCatching { file.delete() }
+        }
     }
 
     fun copyToClipboard(context: Context, text: String) {
