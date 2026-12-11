@@ -68,7 +68,8 @@ class ChatRepository {
             }
 
             override fun onCancelled(error: DatabaseError) {
-                close(error.toException())
+                // Do not propagate: a denied/failed read must not crash the app.
+                close()
             }
         }
 
