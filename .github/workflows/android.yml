@@ -3,6 +3,7 @@ name: Android Release APK
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
@@ -47,9 +48,21 @@ jobs:
           if-no-files-found: error
 
       - name: Attach the APK to the v3.0 release
+        if: github.ref_type != 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk CamiguinMarket-v3.0-release.apk
           gh release view v3.0 > /dev/null || gh release create v3.0 --title "Camiguin Market v3.0"
           gh release upload v3.0 CamiguinMarket-v3.0-release.apk --clobber
+
+      - name: Attach the APK to the tag release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          APK="CamiguinMarket-${TAG}-release.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --title "Camiguin Market ${TAG}" --generate-notes
+          gh release upload "$TAG" "$APK" --clobber
