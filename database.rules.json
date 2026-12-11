@@ -1,0 +1,138 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "uid": { ".validate": "newData.val() === $uid" },
+        "email": { ".validate": "newData.isString() && newData.val() === auth.token.email" },
+        "name": { ".validate": "newData.isString() && newData.val().length <= 60" },
+        "municipality": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "contact": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "bio": { ".validate": "newData.isString() && newData.val().length <= 300" },
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "stores": {
+      ".read": "auth != null",
+      "$storeId": {
+        ".write": "auth != null && auth.uid === $storeId",
+        "id": { ".validate": "newData.val() === $storeId" },
+        "ownerUid": { ".validate": "newData.val() === auth.uid" },
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60" },
+        "municipality": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "specialty": { ".validate": "newData.isString() && newData.val().length <= 60" },
+        "contact": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "bio": { ".validate": "newData.isString() && newData.val().length <= 300" },
+        "rating": { ".validate": "newData.isString() && newData.val().length <= 20" },
+        "verified": { ".validate": "newData.isBoolean()" },
+        "totalViews": { ".validate": "newData.isNumber()" },
+        "inquiries": { ".validate": "newData.isNumber()" },
+        "meetups": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "listings": {
+      ".read": "auth != null",
+      ".indexOn": ["storeId", "postedAt"],
+      "$listingId": {
+        ".write": "auth != null && (data.child('storeId').val() === auth.uid || (!data.exists() && newData.child('storeId').val() === auth.uid))",
+        "id": { ".validate": "newData.val() === $listingId" },
+        "storeId": {
+          ".validate": "newData.isString() && newData.parent().child('storeName').val() === root.child('stores').child(newData.val()).child('name').val()"
+        },
+        "storeName": { ".validate": "newData.isString() && newData.val().length <= 60" },
+        "title": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100" },
+        "category": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "price": { ".validate": "newData.isNumber() && newData.val() > 0" },
+        "unit": { ".validate": "newData.isString() && newData.val().length <= 20" },
+        "municipality": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "condition": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "isPerishable": { ".validate": "newData.isBoolean()" },
+        "expiresAt": { ".validate": "newData.isNumber()" },
+        "postedAt": { ".validate": "newData.isNumber()" },
+        "contact": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "description": { ".validate": "newData.isString() && newData.val().length <= 2000" },
+        "sold": { ".validate": "newData.isBoolean()" },
+        "photos": {
+          ".validate": "newData.child('5').exists() == false",
+          "$index": { ".validate": "newData.isString() && newData.val().length <= 500" }
+        },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "conversations": {
+      "$cid": {
+        ".read": "auth != null && data.child('participants').child(auth.uid).exists()",
+        ".write": "auth != null && (data.child('participants').child(auth.uid).exists() || (!data.exists() && newData.child('buyerUid').val() === auth.uid && newData.child('sellerUid').val() === root.child('listings').child(newData.child('listingId').val()).child('storeId').val()))",
+
+        "id": { ".validate": "newData.val() === $cid" },
+        "listingId": { ".validate": "newData.isString() && newData.val().length <= 60" },
+        "listingTitle": { ".validate": "newData.isString() && newData.val().length <= 100" },
+        "buyerUid": { ".validate": "newData.isString()" },
+        "sellerUid": { ".validate": "newData.isString()" },
+        "buyerName": { ".validate": "newData.isString() && newData.val().length <= 60" },
+        "sellerName": { ".validate": "newData.isString() && newData.val().length <= 60" },
+        "lastMessage": { ".validate": "newData.isString() && newData.val().length <= 2000" },
+        "lastMessageAt": { ".validate": "newData.isNumber()" },
+        "lastSenderUid": { ".validate": "newData.val() === auth.uid || newData.val() === ''" },
+
+        "participants": {
+          "$uid": {
+            ".validate": "newData.isBoolean() && ($uid === newData.parent().parent().child('buyerUid').val() || $uid === newData.parent().parent().child('sellerUid').val())"
+          }
+        },
+
+        "messages": {
+          "$mid": {
+            ".write": "auth != null && data.parent().parent().child('participants').child(auth.uid).exists() && newData.child('senderUid').val() === auth.uid",
+            "senderUid": { ".validate": "newData.val() === auth.uid" },
+            "text": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 2000" },
+            "sentAt": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "unread": {
+          "$uid": {
+            ".write": "auth != null && (auth.uid === $uid || data.parent().parent().child('lastSenderUid').val() === auth.uid)",
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          }
+        },
+
+        "lastSeen": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.isNumber()"
+          }
+        },
+
+        "delivered": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.isNumber()"
+          }
+        },
+
+        "$other": { ".validate": false }
+      }
+    },
+
+    "userConversations": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$cid": {
+          ".write": "auth != null && (auth.uid === $uid || root.child('conversations').child($cid).child('buyerUid').val() === auth.uid)",
+          ".validate": "newData.isBoolean()"
+        }
+      }
+    }
+  }
+}
