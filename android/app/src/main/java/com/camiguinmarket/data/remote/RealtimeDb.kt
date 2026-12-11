@@ -27,7 +27,9 @@ fun Query.valueFlow(): Flow<DataSnapshot> = callbackFlow {
         }
 
         override fun onCancelled(error: DatabaseError) {
-            close(error.toException())
+            // Do not propagate: a denied/failed read must not crash the app. The flow
+            // simply completes; callers treat missing data as empty.
+            close()
         }
     }
     addValueEventListener(listener)
