@@ -1,7 +1,13 @@
 package com.camiguinmarket.ui.components
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -31,15 +38,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import com.camiguinmarket.data.Category
 import com.camiguinmarket.data.Municipality
 import com.camiguinmarket.data.Store
+import com.camiguinmarket.data.media.PhotoStore
 import com.camiguinmarket.ui.NewListingForm
 import com.camiguinmarket.ui.theme.IslandTeal
 import com.camiguinmarket.ui.theme.Slate500
@@ -58,9 +70,28 @@ private val FRESHNESS_HOURS = listOf(6L to "+6 Hours", 12L to "+12 Hours", 24L t
 @Composable
 fun PostListingDialog(
     store: Store,
+    photos: List<String>,
+    uploading: Boolean,
+    maxPhotos: Int,
+    uploadEnabled: Boolean,
+    onAddPhotos: (List<Pair<ByteArray, String>>) -> Unit,
+    onRemovePhoto: (String) -> Unit,
     onDismiss: () -> Unit,
     onPublish: (NewListingForm) -> Unit,
 ) {
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
+        val picked = uris.mapNotNull { uri ->
+            runCatching {
+                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes == null) null else bytes to mime
+            }.getOrNull()
+        }
+        onAddPhotos(picked)
+    }
+
     var title by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("/ kg") }
@@ -188,6 +219,79 @@ fun PostListingDialog(
                         }
                     }
 
+                    FieldLabel(text = "PRODUCT PHOTOS (UP TO $maxPhotos)")
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        photos.forEach { url ->
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .size(84.dp),
+                            ) {
+                                AsyncImage(
+                                    model = PhotoStore.thumbnailUrl(url),
+                                    contentDescription = "Product photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(84.dp)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                )
+                                IconButton(
+                                    onClick = { onRemovePhoto(url) },
+                                    modifier = Modifier.align(Alignment.TopEnd),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Remove photo",
+                                        tint = White,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (photos.size < maxPhotos) {
+                            Surface(
+                                color = Color(0xFFF1F5F9),
+                                shape = RoundedCornerShape(12.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Slate500.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .size(84.dp)
+                                    .clickable(enabled = uploadEnabled && !uploading) {
+                                        picker.launch("image/*")
+                                    },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (uploading) {
+                                        CircularProgressIndicator(
+                                            color = IslandTeal,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    } else {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(text = "+", style = MaterialTheme.typography.headlineSmall)
+                                            Text(
+                                                text = "Add",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Slate700,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!uploadEnabled) {
+                        Text(
+                            text = "Photo upload is not set up yet. You can publish without photos.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Slate500,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+
                     FieldLabel(text = "DESCRIPTION & MEETUP SPOT")
                     OutlinedTextField(
                         value = description,
@@ -221,6 +325,7 @@ fun PostListingDialog(
                                         freshnessHours = freshnessHours,
                                         unit = unit,
                                         description = description,
+                                        photos = photos,
                                     ),
                                 )
                             },

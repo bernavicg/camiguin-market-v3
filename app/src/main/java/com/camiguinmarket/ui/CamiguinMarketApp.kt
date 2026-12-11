@@ -13,10 +13,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -43,10 +47,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.camiguinmarket.data.AuthStage
 import com.camiguinmarket.data.Municipality
+import com.camiguinmarket.data.media.PhotoStore
+import com.camiguinmarket.ui.auth.AuthScreen
 import com.camiguinmarket.ui.components.ListingDetailDialog
 import com.camiguinmarket.ui.components.PostListingDialog
-import com.camiguinmarket.ui.components.StorefrontDialog
+import com.camiguinmarket.ui.messages.MessagesScreen
 import com.camiguinmarket.ui.screens.CategoryScreen
 import com.camiguinmarket.ui.screens.HomeScreen
 import com.camiguinmarket.ui.screens.MyStoreScreen
@@ -80,79 +87,118 @@ fun CamiguinMarketApp(viewModel: MarketViewModel = viewModel()) {
         }
     }
 
-    Scaffold(
-        containerColor = IslandSand,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            MarketTopBar(
-                municipality = state.municipality,
-                onSelectMunicipality = viewModel::selectMunicipality,
+    Box(modifier = Modifier.fillMaxSize()) {
+        when (state.authStage) {
+            AuthStage.LOADING -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(color = IslandTeal)
+            }
+
+            AuthStage.SIGNED_OUT, AuthStage.NEEDS_VERIFICATION -> AuthScreen(
+                stage = state.authStage,
+                accountEmail = state.accountEmail,
+                busy = state.busy,
+                onSignIn = viewModel::signIn,
+                onRegister = viewModel::register,
+                onResetPassword = viewModel::resetPassword,
+                onResendVerification = viewModel::resendVerification,
+                onRefreshVerification = viewModel::refreshVerification,
+                onSignOut = viewModel::signOut,
             )
-        },
-        bottomBar = {
-            MarketBottomBar(
-                currentTab = state.tab,
-                onSelectTab = viewModel::selectTab,
-            )
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            when (state.tab) {
-                MarketTab.HOME -> HomeScreen(
-                    state = state,
-                    onOpenListing = viewModel::openListing,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    onSelectCategory = { category ->
-                        viewModel.selectCategory(category)
-                        viewModel.selectTab(MarketTab.CATEGORIES)
-                    },
-                    onOpenStore = viewModel::openStore,
-                    onOpenPost = viewModel::openPostSheet,
-                    onQueryChange = viewModel::updateHomeQuery,
-                    onHideExpiredChange = viewModel::setHideExpired,
-                    onSeeAllCategories = {
-                        viewModel.selectCategory(null)
-                        viewModel.selectTab(MarketTab.CATEGORIES)
-                    },
-                )
 
-                MarketTab.CATEGORIES -> CategoryScreen(
-                    state = state,
-                    onSelectCategory = viewModel::selectCategory,
-                    onSelectSort = viewModel::setSort,
-                    onOpenListing = viewModel::openListing,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                )
+            AuthStage.READY -> Scaffold(
+                containerColor = IslandSand,
+                topBar = {
+                    MarketTopBar(
+                        municipality = state.municipality,
+                        onSelectMunicipality = viewModel::selectMunicipality,
+                    )
+                },
+                bottomBar = {
+                    MarketBottomBar(
+                        currentTab = state.tab,
+                        unread = state.unreadTotal,
+                        onSelectTab = viewModel::selectTab,
+                    )
+                },
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    when (state.tab) {
+                        MarketTab.HOME -> HomeScreen(
+                            state = state,
+                            onOpenListing = viewModel::openListing,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onSelectCategory = { category ->
+                                viewModel.selectCategory(category)
+                                viewModel.selectTab(MarketTab.CATEGORIES)
+                            },
+                            onOpenStore = viewModel::openStore,
+                            onOpenPost = viewModel::openPostSheet,
+                            onQueryChange = viewModel::updateHomeQuery,
+                            onHideExpiredChange = viewModel::setHideExpired,
+                            onSeeAllCategories = {
+                                viewModel.selectCategory(null)
+                                viewModel.selectTab(MarketTab.CATEGORIES)
+                            },
+                        )
 
-                MarketTab.STORES -> StoresScreen(
-                    state = state,
-                    onOpenStore = viewModel::openStore,
-                )
+                        MarketTab.CATEGORIES -> CategoryScreen(
+                            state = state,
+                            onSelectCategory = viewModel::selectCategory,
+                            onSelectSort = viewModel::setSort,
+                            onOpenListing = viewModel::openListing,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                        )
 
-                MarketTab.MY_LISTINGS -> MyStoreScreen(
-                    state = state,
-                    onOpenPost = viewModel::openPostSheet,
-                    onMarkSold = viewModel::markSold,
-                    onRenew = viewModel::renewListing,
-                    onDelete = viewModel::deleteListing,
-                    onOpenListing = viewModel::openListing,
-                )
+                        MarketTab.STORES -> StoresScreen(
+                            state = state,
+                            onOpenStore = viewModel::openStore,
+                        )
 
-                MarketTab.PROFILE -> ProfileScreen(
-                    state = state,
-                    onSaveProfile = viewModel::saveProfile,
-                    onHideExpiredChange = viewModel::setHideExpired,
-                    onResetDemo = viewModel::resetDemo,
-                    onOpenListing = viewModel::openListing,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                )
+                        MarketTab.MESSAGES -> MessagesScreen(
+                            state = state,
+                            onOpenConversation = viewModel::selectConversation,
+                            onCloseConversation = viewModel::closeConversation,
+                            onSend = viewModel::sendMessage,
+                        )
+
+                        MarketTab.MY_LISTINGS -> MyStoreScreen(
+                            state = state,
+                            onOpenPost = viewModel::openPostSheet,
+                            onMarkSold = viewModel::markSold,
+                            onRenew = viewModel::renewListing,
+                            onDelete = viewModel::deleteListing,
+                            onOpenListing = viewModel::openListing,
+                        )
+
+                        MarketTab.PROFILE -> ProfileScreen(
+                            state = state,
+                            onSaveProfile = viewModel::saveProfile,
+                            onHideExpiredChange = viewModel::setHideExpired,
+                            onResetDemo = viewModel::resetFilters,
+                            onOpenListing = viewModel::openListing,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                        )
+                    }
+                }
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(16.dp),
+        )
     }
+
+    if (state.authStage != AuthStage.READY) return
 
     val selectedListing = state.selectedListing
     if (selectedListing != null) {
@@ -191,6 +237,12 @@ fun CamiguinMarketApp(viewModel: MarketViewModel = viewModel()) {
     if (state.showPostSheet && myStore != null) {
         PostListingDialog(
             store = myStore,
+            photos = state.draftPhotos,
+            uploading = state.uploadingPhotos,
+            maxPhotos = PhotoStore.maxPhotos,
+            uploadEnabled = PhotoStore.isConfigured,
+            onAddPhotos = viewModel::addDraftPhotos,
+            onRemovePhoto = viewModel::removeDraftPhoto,
             onDismiss = viewModel::closePostSheet,
             onPublish = viewModel::publishListing,
         )
@@ -269,6 +321,7 @@ private fun MarketTopBar(
 @Composable
 private fun MarketBottomBar(
     currentTab: MarketTab,
+    unread: Int,
     onSelectTab: (MarketTab) -> Unit,
 ) {
     NavigationBar(containerColor = White) {
@@ -277,11 +330,21 @@ private fun MarketBottomBar(
                 selected = currentTab == tab,
                 onClick = { onSelectTab(tab) },
                 icon = {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = tab.label,
-                        modifier = Modifier.size(22.dp),
-                    )
+                    if (tab == MarketTab.MESSAGES && unread > 0) {
+                        BadgedBox(badge = { Badge { Text(unread.toString()) } }) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = tab.label,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = tab.label,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 },
                 label = {
                     Text(
@@ -306,6 +369,7 @@ private fun bottomTabs(): List<Pair<MarketTab, ImageVector>> = listOf(
     MarketTab.HOME to Icons.Filled.Home,
     MarketTab.CATEGORIES to Icons.Filled.Search,
     MarketTab.STORES to Icons.Filled.ShoppingCart,
+    MarketTab.MESSAGES to Icons.Filled.Email,
     MarketTab.MY_LISTINGS to Icons.AutoMirrored.Filled.List,
     MarketTab.PROFILE to Icons.Filled.Person,
 )
