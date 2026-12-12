@@ -57,6 +57,7 @@ class MarketViewModel(
                 CrashReporter.step(name = "authState user=${user?.uid} verified=${user?.isEmailVerified}")
                 uid = user?.uid
                 if (user == null) {
+                    CrashReporter.step(name = "signed out")
                     stopData()
                     _uiState.update {
                         MarketUiState(authStage = AuthStage.SIGNED_OUT)
@@ -64,6 +65,7 @@ class MarketViewModel(
                     return@collect
                 }
                 val verified = user.isEmailVerified
+                CrashReporter.step(name = "verified=$verified")
                 _uiState.update {
                     it.copy(
                         authStage = if (verified) AuthStage.READY else AuthStage.NEEDS_VERIFICATION,
@@ -73,12 +75,15 @@ class MarketViewModel(
                     )
                 }
                 if (verified) {
+                    CrashReporter.step(name = "calling startData")
                     startData(user.uid, user.email.orEmpty(), user.displayName.orEmpty())
                 } else {
+                    CrashReporter.step(name = "needs verification")
                     stopData()
                 }
             }
             }.onFailure { error ->
+                CrashReporter.step(name = "observeSession failure: ${error::class.simpleName}: ${error.message}")
                 _uiState.update { it.copy(message = error.message ?: "Session error.") }
             }
         }
@@ -92,51 +97,67 @@ class MarketViewModel(
         dataJobs.clear()
 
         dataJobs += viewModelScope.launch {
+            CrashReporter.step(name = "ensureAccount start")
             runCatching { users.ensureAccount(accountUid, email, name) }
+                .onSuccess { CrashReporter.step(name = "ensureAccount done") }
                 .onFailure { error ->
+                    CrashReporter.step(name = "ensureAccount failure: ${error::class.simpleName}: ${error.message}")
                     _uiState.update { it.copy(message = error.message ?: "Could not set up your account.") }
                 }
         }
         dataJobs += viewModelScope.launch {
+            CrashReporter.step(name = "listingsFlow start")
             runCatching {
                 listingRepo.listingsFlow().collect { listings ->
                     CrashReporter.step(name = "listings received: ${listings.size}")
                     _uiState.update { it.copy(listings = listings) }
                 }
             }.onFailure { error ->
+                CrashReporter.step(name = "listingsFlow failure: ${error::class.simpleName}: ${error.message}")
                 _uiState.update { it.copy(message = error.message ?: "Could not load listings.") }
             }
         }
         dataJobs += viewModelScope.launch {
+            CrashReporter.step(name = "storesFlow start")
             runCatching {
                 users.storesFlow().collect { stores ->
+                    CrashReporter.step(name = "stores received: ${stores.size}")
                     _uiState.update { it.copy(stores = stores) }
                 }
             }.onFailure { error ->
+                CrashReporter.step(name = "storesFlow failure: ${error::class.simpleName}: ${error.message}")
                 _uiState.update { it.copy(message = error.message ?: "Could not load stores.") }
             }
         }
         dataJobs += viewModelScope.launch {
+            CrashReporter.step(name = "profileFlow start")
             runCatching {
                 users.profileFlow(accountUid).collect { profile ->
+                    CrashReporter.step(name = "profile received")
                     _uiState.update { it.copy(profile = profile) }
                 }
             }.onFailure { error ->
+                CrashReporter.step(name = "profileFlow failure: ${error::class.simpleName}: ${error.message}")
                 _uiState.update { it.copy(message = error.message ?: "Could not load your profile.") }
             }
         }
         dataJobs += viewModelScope.launch {
+            CrashReporter.step(name = "storeFlow start")
             runCatching {
                 users.storeFlow(accountUid).collect { store ->
+                    CrashReporter.step(name = "store received")
                     _uiState.update { it.copy(myStore = store) }
                 }
             }.onFailure { error ->
+                CrashReporter.step(name = "storeFlow failure: ${error::class.simpleName}: ${error.message}")
                 _uiState.update { it.copy(message = error.message ?: "Could not load your store.") }
             }
         }
         dataJobs += viewModelScope.launch {
+            CrashReporter.step(name = "conversationsFlow start")
             runCatching {
                 chat.conversationsFlow(accountUid).collect { conversations ->
+                    CrashReporter.step(name = "conversations received: ${conversations.size}")
                     _uiState.update { it.copy(conversations = conversations) }
                     conversations.forEach { conversation ->
                         if (conversation.unreadFor(accountUid) > 0 &&
@@ -147,6 +168,7 @@ class MarketViewModel(
                     }
                 }
             }.onFailure { error ->
+                CrashReporter.step(name = "conversationsFlow failure: ${error::class.simpleName}: ${error.message}")
                 _uiState.update { it.copy(message = error.message ?: "Could not load messages.") }
             }
         }

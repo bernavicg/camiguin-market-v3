@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.io.FileOutputStream
 import java.io.PrintWriter
 import java.io.StringWriter
 
@@ -67,17 +68,23 @@ object CrashReporter {
         appContext = ctx
         try {
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            // If a previous run did not clear the running flag, it died abruptly.
             if (prefs.getBoolean(RUNNING_KEY, false)) {
                 val lastBeat = prefs.getLong(HEARTBEAT_KEY, 0L)
                 val step = prefs.getString(STEP_KEY, null)
-                if (lastBeat > 0L && System.currentTimeMillis() - lastBeat < 15_000L) {
+                if (lastBeat > 0L) {
                     if (prefs.getString(KEY, null).isNullOrBlank()) {
                         val text = "App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
-                            "Abrupt termination (possible ANR or native crash).\n" +
-                            "Last heartbeat: ${lastBeat}\n" +
+                            "Abrupt termination (possible ANR, native crash, or killed process).\n" +
+                            "Last heartbeat: $lastBeat\n" +
                             "Last step before termination: ${step ?: "(none)"}\n"
                         writeCrash(ctx, text, overwrite = false)
                     }
+                } else if (step != null && prefs.getString(KEY, null).isNullOrBlank()) {
+                    val text = "App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
+                        "Abrupt termination (no heartbeat recorded).\n" +
+                        "Last step before termination: $step\n"
+                    writeCrash(ctx, text, overwrite = false)
                 }
             }
             prefs.edit().putBoolean(RUNNING_KEY, true).putLong(HEARTBEAT_KEY, System.currentTimeMillis()).commit()
@@ -122,16 +129,21 @@ object CrashReporter {
         } catch (e: Throwable) {
             Log.e(TAG, "prefs write failed", e)
         }
-        val targets = listOf(
+        val externalDir = try { context.getExternalFilesDir(null) } catch (e: Throwable) { null }
+        val targets = listOfNotNull(
             File(context.filesDir, FILE_NAME),
             File(context.cacheDir, FILE_NAME),
-            context.getExternalFilesDir(null)?.let { File(it, FILE_NAME) },
-        ).filterNotNull()
+            externalDir?.let { File(it, FILE_NAME) },
+        )
         for (file in targets) {
             try {
                 file.parentFile?.mkdirs()
                 if (overwrite || !file.exists() || file.readText().isBlank()) {
-                    file.writeText(text)
+                    FileOutputStream(file).use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                        out.fd.sync()
+                    }
                 }
             } catch (e: Throwable) {
                 Log.e(TAG, "file write failed: ${file.absolutePath}", e)
@@ -155,11 +167,12 @@ object CrashReporter {
         } catch (e: Throwable) {
             Log.e(TAG, "prefs read failed", e)
         }
-        val candidates = listOf(
+        val externalDir = try { context.getExternalFilesDir(null) } catch (e: Throwable) { null }
+        val candidates = listOfNotNull(
             File(context.filesDir, FILE_NAME),
             File(context.cacheDir, FILE_NAME),
-            context.getExternalFilesDir(null)?.let { File(it, FILE_NAME) },
-        ).filterNotNull()
+            externalDir?.let { File(it, FILE_NAME) },
+        )
         for (file in candidates) {
             if (file.exists()) {
                 val text = runCatching { file.readText() }.getOrNull()
@@ -179,11 +192,12 @@ object CrashReporter {
         } catch (e: Throwable) {
             Log.e(TAG, "prefs clear failed", e)
         }
-        val candidates = listOf(
+        val externalDir = try { context.getExternalFilesDir(null) } catch (e: Throwable) { null }
+        val candidates = listOfNotNull(
             File(context.filesDir, FILE_NAME),
             File(context.cacheDir, FILE_NAME),
-            context.getExternalFilesDir(null)?.let { File(it, FILE_NAME) },
-        ).filterNotNull()
+            externalDir?.let { File(it, FILE_NAME) },
+        )
         for (file in candidates) {
             runCatching { file.delete() }
         }
