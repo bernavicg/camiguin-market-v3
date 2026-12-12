@@ -58,6 +58,9 @@ object CrashReporter {
             val text = "App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
                 "Thread: ${thread.name}\n\n${sw}"
             writeCrash(context, text)
+            // Best-effort synchronous upload so the report reaches the server even if
+            // the process is killed before the next launch.
+            uploadSync(context, text)
             try {
                 previous?.uncaughtException(thread, throwable)
             } catch (e: Throwable) {
@@ -199,6 +202,34 @@ object CrashReporter {
         )
         for (file in candidates) {
             runCatching { file.delete() }
+        }
+    }
+
+    /** Synchronous best-effort upload. Blocks up to ~6s. Safe to call on a dying thread. */
+    fun uploadSync(context: Context, report: String) {
+        val workerUrl = BuildConfig.MEDIA_WORKER_URL
+        if (workerUrl.isBlank() || report.isBlank()) return
+        var conn: HttpURLConnection? = null
+        try {
+            val url = URL(workerUrl.trimEnd('/') + "/crash")
+            conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = 3_000
+            conn.readTimeout = 3_000
+            conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
+            conn.outputStream.use { it.write(report.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                try { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(SENT_KEY, true).commit() } catch (e: Throwable) { }
+                Log.i(TAG, "crash report uploaded sync ($code)")
+            } else {
+                Log.w(TAG, "crash upload sync failed: HTTP $code")
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "crash upload sync error", e)
+        } finally {
+            conn?.disconnect()
         }
     }
 
