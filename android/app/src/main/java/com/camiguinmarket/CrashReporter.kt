@@ -9,6 +9,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.PrintWriter
 import java.io.StringWriter
+import java.net.HttpURLConnection
+import java.net.URL
 
 object CrashReporter {
 
@@ -17,6 +19,7 @@ object CrashReporter {
     private const val STEP_KEY = "last_step"
     private const val HEARTBEAT_KEY = "last_heartbeat"
     private const val RUNNING_KEY = "running"
+    private const val SENT_KEY = "crash_sent"
     private const val FILE_NAME = "crash_log.txt"
     private const val TAG = "CamiguinCrash"
 
@@ -92,6 +95,12 @@ object CrashReporter {
             Log.e(TAG, "heartbeat start failed", e)
         }
 
+        // Best-effort: upload any pending crash report to the server so it survives reinstalls.
+        Thread {
+            try { Thread.sleep(3_000L) } catch (e: InterruptedException) { return@Thread }
+            reportToServer(ctx)
+        }.apply { isDaemon = true; name = "CamiguinCrashUpload" }.start()
+
         heartbeatThread?.interrupt()
         val t = Thread {
             while (!Thread.currentThread().isInterrupted) {
@@ -124,7 +133,7 @@ object CrashReporter {
         try {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (overwrite || prefs.getString(KEY, null).isNullOrBlank()) {
-                prefs.edit().putString(KEY, text).commit()
+                prefs.edit().putString(KEY, text).putBoolean(SENT_KEY, false).commit()
             }
         } catch (e: Throwable) {
             Log.e(TAG, "prefs write failed", e)
@@ -188,7 +197,7 @@ object CrashReporter {
     fun clear(context: Context) {
         try {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().remove(KEY).remove(STEP_KEY).remove(HEARTBEAT_KEY).putBoolean(RUNNING_KEY, false).commit()
+                .edit().remove(KEY).remove(STEP_KEY).remove(HEARTBEAT_KEY).remove(SENT_KEY).putBoolean(RUNNING_KEY, false).commit()
         } catch (e: Throwable) {
             Log.e(TAG, "prefs clear failed", e)
         }
@@ -201,6 +210,42 @@ object CrashReporter {
         for (file in candidates) {
             runCatching { file.delete() }
         }
+    }
+
+    fun reportToServer(context: Context) {
+        val ctx = context.applicationContext
+        val report = lastCrash(ctx) ?: return
+        if (report.isBlank()) return
+        try {
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (prefs.getBoolean(SENT_KEY, false)) return
+        } catch (e: Throwable) { }
+        val workerUrl = BuildConfig.MEDIA_WORKER_URL
+        if (workerUrl.isBlank()) return
+        Thread {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL(workerUrl.trimEnd('/') + "/crash")
+                conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.doOutput = true
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 15_000
+                conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
+                conn.outputStream.use { it.write(report.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    try { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(SENT_KEY, true).commit() } catch (e: Throwable) { }
+                    Log.i(TAG, "crash report uploaded ($code)")
+                } else {
+                    Log.w(TAG, "crash upload failed: HTTP $code")
+                }
+            } catch (e: Throwable) {
+                Log.e(TAG, "crash upload error", e)
+            } finally {
+                conn?.disconnect()
+            }
+        }.apply { isDaemon = true; name = "CamiguinCrashUpload" }.start()
     }
 
     fun copyToClipboard(context: Context, text: String) {
